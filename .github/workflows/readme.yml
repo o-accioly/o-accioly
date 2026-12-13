@@ -1,0 +1,42 @@
+name: README
+on:
+  pull_request:
+    paths: [README.md, 'assets/**', .github/workflows/readme.yml]
+  push:
+    branches: [main]
+    paths: [README.md, 'assets/**', .github/workflows/readme.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Validate the rendered profile and local images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method POST /markdown -f mode=gfm -f context=o-accioly/o-accioly -F text=@README.md > "$RUNNER_TEMP/profile.html"
+          python3 - <<'PY'
+          import os
+          from html.parser import HTMLParser
+          from pathlib import Path
+          from urllib.parse import urlsplit
+
+          class Profile(HTMLParser):
+              def handle_starttag(self, tag, attrs):
+                  attrs = dict(attrs)
+                  if tag == "img":
+                      src = attrs["src"]
+                      if not urlsplit(src).scheme:
+                          assert Path(src).is_file(), src
+                      assert attrs.get("alt"), src
+
+          html = (Path(os.environ["RUNNER_TEMP"]) / "profile.html").read_text()
+          assert "<table" in html and "assets/banner.svg" in html
+          Profile().feed(html)
+          PY
